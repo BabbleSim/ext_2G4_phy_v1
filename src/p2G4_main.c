@@ -27,13 +27,22 @@ extern tx_l_c_t tx_l_c; //list of all transmissions
 static p2G4_rssiv2_t *RSSI_a; //array of all RSSI measurements
 static rx_status_t *rx_a; //array of all receptions
 static cca_status_t *cca_a; //array of all "compatible" searches
+static wait_status_t *wait_a; //array of all waits
 static p2G4_args_t args;
 
 static void p2G4_handle_next_request(uint d);
 
 static void f_wait_done(uint d){
   bs_trace_raw_time(8,"Device %u - Wait done\n", d);
-  p2G4_phy_resp_wait(d);
+  if (wait_a[d].v2) {
+    pb_waitv2_done_t wait_done_s;
+
+    wait_done_s.end = current_time;
+    memset(&wait_a[d], 0, sizeof(wait_status_t));
+    p2G4_phy_resp_waitv2(d, &wait_done_s);
+  } else {
+    p2G4_phy_resp_wait(d);
+  }
   p2G4_handle_next_request(d);
 }
 
@@ -812,6 +821,61 @@ static void prepare_wait(uint d){
   }
 }
 
+static void prepare_waitv2(uint d){
+  pb_waitv2_t wait;
+
+  p2G4_phy_get(d, &wait, sizeof(wait));
+
+  bs_trace_raw_time(8,"Device %u wants to wait (v2) until %"PRItime" (options %x)\n",
+                    d, wait.end, wait.options);
+
+  if (current_time > wait.end) {
+    bs_trace_error_time_line("Device %u wants to start a wait in "
+                             "%"PRItime" which has already passed\n",
+                             d, wait.end);
+  }
+  if (wait.options & ~PB_WAITV2_WAKEABLE) {
+    bs_trace_error_time_line("Device %u requested a wait with unsupported options "
+                             "(%x)\n", d, wait.options);
+  }
+
+  wait_a[d].v2 = true;
+  wait_a[d].wakeable = (wait.options & PB_WAITV2_WAKEABLE) != 0;
+  wait_a[d].end = wait.end;
+
+  fq_add(wait.end, Wait_Done, d);
+}
+
+/*
+ * Device d asks to end the wakeable wait of another device now
+ * If that device is not in a wakeable wait (or it would end now anyhow)
+ * nothing is done
+ */
+static void handle_wake(uint d){
+  pb_wake_t wake;
+  wait_status_t *wait;
+
+  p2G4_phy_get(d, &wake, sizeof(wake));
+
+  if (wake.device >= args.n_devs) {
+    bs_trace_error_time_line("Device %u wants to wake device %u, which does not exist\n",
+                             d, wake.device);
+  }
+
+  wait = &wait_a[wake.device];
+
+  if (!wait->wakeable || (wait->end <= current_time)) {
+    bs_trace_raw_time(9,"Device %u wants to wake device %u, which is not in a "
+                      "wakeable wait (ignored)\n", d, wake.device);
+    return;
+  }
+
+  bs_trace_raw_time(8,"Device %u wakes device %u (which was waiting until %"PRItime")\n",
+                    d, wake.device, wait->end);
+  wait->end = current_time;
+  fq_add(current_time, Wait_Done, wake.device);
+}
+
 static void check_valid_abort(p2G4_abort_t *abort, bs_time_t start_time, const char* type, uint d){
   if (current_time >= abort->abort_time){
     bs_trace_error_time_line("Device %u wants to abort a %s in the past (in %"PRItime")\n",
@@ -1118,6 +1182,14 @@ static void p2G4_handle_next_request(uint d) {
     case PB_MSG_WAIT:
       prepare_wait(d);
       break;
+    case PB_MSG_WAITV2:
+      prepare_waitv2(d);
+      break;
+    case PB_MSG_WAKE:
+      handle_wake(d);
+      /* There is no response to a wake: the device follows with its next request */
+      p2G4_handle_next_request(d);
+      break;
     case P2G4_MSG_TX:
       prepare_txv1(d);
       break;
@@ -1164,6 +1236,8 @@ uint8_t p2G4_main_clean_up(){
     free(rx_a);
   if (cca_a != NULL)
     free(cca_a);
+  if (wait_a != NULL)
+    free(wait_a);
   txl_free();
   channel_and_modem_delete();
   fq_free();
@@ -1213,6 +1287,7 @@ int main(int argc, char *argv[]) {
   RSSI_a = bs_calloc(args.n_devs, sizeof(p2G4_rssi_t));
   rx_a = bs_calloc(args.n_devs, sizeof(rx_status_t));
   cca_a = bs_calloc(args.n_devs, sizeof(cca_status_t));
+  wait_a = bs_calloc(args.n_devs, sizeof(wait_status_t));
 
   if (args.dont_dump == 0) open_dump_files(args.compare, args.stop_on_diff, args.dump_imm, args.s_id, args.p_id, args.n_devs);
 

@@ -152,6 +152,15 @@ typedef struct {
   double RSSI_acc; //power in mW (natural units)
 } cca_status_t;
 
+/**
+ * Wait status (per device interface)
+ */
+typedef struct {
+  bool v2; //The ongoing wait was requested with the v2 API (PB_MSG_WAITV2)
+  bool wakeable; //The ongoing wait may be ended early by another device (PB_MSG_WAKE)
+  bs_time_t end; //When the ongoing v2 wait will end
+} wait_status_t;
+
 #ifdef __cplusplus
 }
 #endif

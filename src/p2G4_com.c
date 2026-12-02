@@ -28,6 +28,13 @@ void p2G4_phy_resp_wait(uint d) {
 }
 
 /**
+ *  Respond to the device with PB_MSG_WAITV2_END and the wait done structure
+ */
+void p2G4_phy_resp_waitv2(uint d, pb_waitv2_done_t *wait_done_s) {
+  pb_phy_resp_waitv2(&cb_med_state, d, wait_done_s);
+}
+
+/**
  *  Respond to the device with P2G4_MSG_TX_END and the tx done structure
  */
 void p2G4_phy_resp_tx(uint d, p2G4_tx_done_t *tx_done_s) {
