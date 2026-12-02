@@ -24,6 +24,7 @@ void p2G4_phy_resp_rx_addr_found(uint d, p2G4_rx_done_t* rx_d, uint8_t *p);
 void p2G4_phy_resp_rxv2_addr_found(uint d, p2G4_rxv2_done_t* rx_done_s, uint8_t *packet);
 void p2G4_phy_resp_cca(uint d, p2G4_cca_done_t *sc_done_s);
 void p2G4_phy_resp_wait(uint d);
+void p2G4_phy_resp_waitv2(uint d, pb_waitv2_done_t *wait_done_s);
 void p2G4_phy_get(uint d, void* b, size_t size);
 void p2G4_phy_get_new_abort_request(uint d);
 int p2G4_phy_get_new_abort_receive(uint d, p2G4_abort_t* abort);
